@@ -10,6 +10,7 @@ from configs import Cfg
 from dataset_busi import scan_pairs_busi, split_pairs, read_gray, bin_mask, BUSIStage2Warmup
 from roi_sampling import build_coords_bank_from_gt
 from models.segformer_b0 import SegFormerB0Stage2
+from models.unet_small import UNetSmall
 from utils import dice_coeff
 
 
@@ -47,6 +48,18 @@ def eval_one_epoch(model, loader, device):
     return total_loss / max(n, 1), total_dice / max(n, 1)
 
 
+def build_model(cfg: Cfg, device):
+    if cfg.model_name == "segformer_b0":
+        model = SegFormerB0Stage2().to(device)
+        ckpt_name = "best_stage2_segformer_b0.pt"
+    elif cfg.model_name == "unet_small":
+        model = UNetSmall(in_ch=cfg.in_channels, num_classes=2, base=32).to(device)
+        ckpt_name = "best_stage2_unet_small.pt"
+    else:
+        raise ValueError(f"Unknown model_name: {cfg.model_name}")
+    return model, ckpt_name
+
+
 def main():
     cfg = Cfg()
     set_seed(cfg.seed)
@@ -54,6 +67,7 @@ def main():
 
     device = torch.device(cfg.device if torch.cuda.is_available() else "cpu")
     print("Device:", device)
+    print("Model:", cfg.model_name)
 
     # 1) scan BUSI pairs (benign+malignant only)
     pairs = scan_pairs_busi(cfg.data_root, classes=("benign", "malignant"))
@@ -82,8 +96,7 @@ def main():
     train_ds = BUSIStage2Warmup(train_pairs, train_coords)
     val_ds = BUSIStage2Warmup(val_pairs, val_coords)
 
-    # T4 + patch256 + SegFormer: batch建议 4~8
-    # 你configs里是16，建议先覆盖成8更稳
+    # T4 + patch256：batch 建议 4~8 更稳
     bs = min(cfg.batch_size, 8)
 
     train_loader = DataLoader(
@@ -96,11 +109,14 @@ def main():
     )
 
     # 4) model / optim
-    model = SegFormerB0Stage2().to(device)
+    model, ckpt_name = build_model(cfg, device)
     ce = nn.CrossEntropyLoss()
-    optim = torch.optim.AdamW(model.parameters(), lr=5e-5, weight_decay=cfg.weight_decay)
+
+    # 统一用 cfg.lr（你之前写死 5e-5 了）
+    optim = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
 
     best_val = -1.0
+    ckpt_path = os.path.join(cfg.out_dir, ckpt_name)
 
     for epoch in range(1, cfg.num_epochs + 1):
         model.train()
@@ -130,9 +146,8 @@ def main():
         # save best
         if val_dice > best_val:
             best_val = val_dice
-            ckpt_path = os.path.join(cfg.out_dir, "best_stage2_segformer_b0.pt")
             torch.save(
-                {"epoch": epoch, "model": model.state_dict(), "best_val_dice": best_val},
+                {"epoch": epoch, "model": model.state_dict(), "best_val_dice": best_val, "model_name": cfg.model_name},
                 ckpt_path
             )
             print(f"  saved best -> {ckpt_path} (best_val_dice={best_val:.4f})")
@@ -140,3 +155,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

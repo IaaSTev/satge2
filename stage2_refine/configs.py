@@ -1,10 +1,9 @@
-# configs.py
 from dataclasses import dataclass
 
 @dataclass
 class Cfg:
     # paths / split
-    data_root: str = "./BUSI" // 位置
+    data_root: str = "/content/drive/MyDrive/datasets/Dataset_BUSI_with_GT"  # BUSI with GT root
     seed: int = 2026
     val_ratio: float = 0.2
 
@@ -19,7 +18,8 @@ class Cfg:
     allow_easy_bg_ratio: float = 0.15
     allow_easy_fg_ratio: float = 0.10
 
-    # model input
+    # model
+    model_name: str = "segformer_b0"  # "segformer_b0" or "unet_small"
     in_channels: int = 1  # later: 2 (img + stage1_prob)
 
     # train
@@ -36,3 +36,4 @@ class Cfg:
 
     # outputs
     out_dir: str = "./outputs_stage2"
+
