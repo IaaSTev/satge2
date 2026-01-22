@@ -1,7 +1,7 @@
-# train_stage2.py
 import os
 import random
 import numpy as np
+
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
@@ -9,9 +9,11 @@ from torch.utils.data import DataLoader
 from configs import Cfg
 from dataset_busi import scan_pairs_busi, split_pairs, read_gray, bin_mask, BUSIStage2Warmup
 from roi_sampling import build_coords_bank_from_gt
-from models.segformer_b0 import SegFormerB0Stage2
-from models.unet_small import UNetSmall
 from utils import dice_coeff
+
+from segformer_b0 import SegFormerB0Stage2
+from unet_small import UNetSmall
+from resnet34_fpn import ResNet34FPNStage2
 
 
 def set_seed(seed: int):
@@ -50,13 +52,26 @@ def eval_one_epoch(model, loader, device):
 
 def build_model(cfg: Cfg, device):
     if cfg.model_name == "segformer_b0":
+        # 如果你 SegFormerB0Stage2 支持 in_ch，可以改成 SegFormerB0Stage2(in_ch=cfg.in_channels)
         model = SegFormerB0Stage2().to(device)
         ckpt_name = "best_stage2_segformer_b0.pt"
+
     elif cfg.model_name == "unet_small":
         model = UNetSmall(in_ch=cfg.in_channels, num_classes=2, base=32).to(device)
         ckpt_name = "best_stage2_unet_small.pt"
+
+    elif cfg.model_name == "resnet34_fpn":
+        model = ResNet34FPNStage2(
+            in_channels=cfg.in_channels,
+            num_classes=2,
+            pretrained=True,
+            trainable_layers=3,
+        ).to(device)
+        ckpt_name = "best_stage2_resnet34_fpn.pt"
+
     else:
         raise ValueError(f"Unknown model_name: {cfg.model_name}")
+
     return model, ckpt_name
 
 
@@ -80,6 +95,7 @@ def main():
         for _img_path, mask_path in pairs_subset:
             gt = bin_mask(read_gray(mask_path))
             gt_masks.append(gt)
+
         coords_bank = build_coords_bank_from_gt(
             gt_masks01=gt_masks,
             patch_size=cfg.patch_size,
@@ -111,8 +127,6 @@ def main():
     # 4) model / optim
     model, ckpt_name = build_model(cfg, device)
     ce = nn.CrossEntropyLoss()
-
-    # 统一用 cfg.lr（你之前写死 5e-5 了）
     optim = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
 
     best_val = -1.0
@@ -155,4 +169,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
